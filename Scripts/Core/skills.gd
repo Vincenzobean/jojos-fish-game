@@ -41,8 +41,8 @@ const LEVEL_STATS := {"max_health": 0.03, "damage": 0.02}
 
 @export var catch_up_threshold_xp := 500 ## XP the top stand must have won before any catch-up.
 @export var catch_up_max := 2.0 ## Extra XP share for a stand that has won nothing (x3 at 2.0).
-@export var xp_base := 100 ## XP for the first point...
-@export var xp_growth := 20 ## ...and this much more for each point earned.
+@export var xp_base := 80 ## XP for the first point...
+@export var xp_growth := 15 ## ...and this much more for each point earned (2210 XP to Lv 14, the boss's).
 
 var save_path := "user://progress.cfg" ## Where progress is kept ("" to not save at all, e.g. in tests).
 

@@ -34,6 +34,18 @@ const REBINDABLE_ACTIONS: Array[StringName] = [
 	&"summon", &"descend", &"light_attack", &"heavy_attack", &"block", &"stand_special", &"stand_ultimate", &"challenge", &"inventory", &"skills",
 ]
 
+## Where each rebindable action is used: on foot (the player and bow) and/or controlling a stand. Two
+## actions on the same key only clash if they share a place (fire and light attack sharing the left mouse
+## button is fine: one's on foot, the other on a stand). See conflicts().
+const ACTION_PLACES := {
+	&"move_up": ["foot", "stand"], &"move_down": ["foot", "stand"], &"move_left": ["foot", "stand"],
+	&"move_right": ["foot", "stand"], &"jump": ["foot", "stand"], &"sprint": ["foot", "stand"],
+	&"fire": ["foot"], &"reel": ["foot"], &"challenge": ["foot"],
+	&"summon": ["foot", "stand"], &"inventory": ["foot", "stand"], &"skills": ["foot", "stand"],
+	&"descend": ["stand"], &"light_attack": ["stand"], &"heavy_attack": ["stand"], &"block": ["stand"],
+	&"stand_special": ["stand"], &"stand_ultimate": ["stand"],
+}
+
 # Option indexes stored in the settings map onto these.
 const WINDOW_MODES := [
 	DisplayServer.WINDOW_MODE_WINDOWED,
@@ -110,12 +122,85 @@ func get_binding(action: StringName) -> InputEvent:
 	return events[0] if not events.is_empty() else null
 
 
+## How the menu names a binding: the key printed at that spot on this keyboard layout, or the mouse
+## button ("Left Mouse"), or "Unbound".
+static func binding_name(event: InputEvent) -> String:
+	if event is InputEventKey:
+		var keycode: Key = event.keycode
+		if event.physical_keycode != KEY_NONE:
+			# Show the key that's printed on this keyboard layout at that position (the headless
+			# display server can't tell, so it gets the US layout name).
+			keycode = event.physical_keycode
+			if DisplayServer.get_name() != "headless":
+				keycode = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+		return OS.get_keycode_string(keycode)
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				return "Left Mouse"
+			MOUSE_BUTTON_RIGHT:
+				return "Right Mouse"
+			MOUSE_BUTTON_MIDDLE:
+				return "Middle Mouse"
+			_:
+				return "Mouse Button %d" % event.button_index
+	return "Unbound"
+
+
+## The key `action` is bound to right now, short enough for an on-screen hint ("E", "LMB", "Shift"),
+## so hints follow rebinding. "?" if it's unbound.
+func key_name(action: StringName) -> String:
+	var event := get_binding(action)
+	if event == null:
+		return "?"
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				return "LMB"
+			MOUSE_BUTTON_RIGHT:
+				return "RMB"
+			MOUSE_BUTTON_MIDDLE:
+				return "MMB"
+	return binding_name(event)
+
+
+## The four movement keys as one hint: "WASD" when they're single letters, otherwise "W/A/S/D"-style.
+func move_keys() -> String:
+	var keys: Array[String] = []
+	for action: StringName in [&"move_up", &"move_left", &"move_down", &"move_right"]:
+		keys.append(key_name(action))
+	for key in keys:
+		if key.length() != 1:
+			return "/".join(keys)
+	return "".join(keys)
+
+
 ## Replaces every event on `action` with `event`.
 func rebind(action: StringName, event: InputEvent) -> void:
 	InputMap.action_erase_events(action)
 	InputMap.action_add_event(action, event)
 	changed.emit(KEYBINDS, String(action))
 	_queue_save()
+
+
+## The other rebindable actions on the same key or button as `action` that are used in the same place
+## (ACTION_PLACES), so pressing it would do both.
+func conflicts(action: StringName) -> Array[StringName]:
+	var found: Array[StringName] = []
+	var mine := get_binding(action)
+	if mine == null:
+		return found
+	for other in REBINDABLE_ACTIONS:
+		if other == action:
+			continue
+		var theirs := get_binding(other)
+		if theirs == null or binding_name(theirs) != binding_name(mine):
+			continue
+		for place: String in ACTION_PLACES.get(action, []):
+			if place in ACTION_PLACES.get(other, []):
+				found.append(other)
+				break
+	return found
 
 
 ## Puts every rebindable action back to its Input Map default.

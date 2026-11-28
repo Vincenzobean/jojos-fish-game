@@ -228,7 +228,7 @@ class Wheel extends Control:
 			draw_arc(center, ring, 0.0, TAU, 64, INK, 8.0, true)
 			_ring(center, ring, 4.0, 1.0 if ultimate_spent else ultimate, (TRACK if ultimate_spent else gold).lerp(Color.WHITE, 0.5 * (0.5 + 0.5 * sin(time * 8.0)) if full else 0.0))
 			if full:
-				var hint := "T"
+				var hint := Settings.key_name(&"stand_ultimate") # Follows rebinding.
 				draw_string_outline(font, center + Vector2(64.0, -64.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 6, INK)
 				draw_string(font, center + Vector2(64.0, -64.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, gold)
 		var number := str(health_number)

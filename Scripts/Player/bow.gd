@@ -80,6 +80,12 @@ func has_pufferfish() -> bool:
 	return _has_pufferfish
 
 
+## Takes the pufferfish off the bow for good, without the arrow losing it in the water: the tutorial
+## was already finished in an earlier session (tutorial.gd), so the pufferfish lives with the Dolphin.
+func drop_pufferfish() -> void:
+	_has_pufferfish = false
+
+
 ## The arrow while it is out of the bow (flying, landed or being reeled), otherwise null.
 func get_arrow() -> RigidBody3D:
 	return _arrow
@@ -157,6 +163,8 @@ func _process(delta: float) -> void:
 		_update_draw(delta)
 
 	_prompt.visible = _state == State.FLYING or _state == State.LANDED
+	if _prompt.visible:
+		_prompt.text = "Hold %s to reel in" % Settings.key_name(&"reel") # Follows rebinding.
 
 
 # Builds up the draw while fire is held; fires when it's let go. Polling the button, rather than

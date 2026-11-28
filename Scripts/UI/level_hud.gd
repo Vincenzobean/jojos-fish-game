@@ -102,7 +102,11 @@ func _process(delta: float) -> void:
 	_bar.queue_redraw()
 
 	if not _showing and not _queue.is_empty() and not _busy():
-		_show_banner(_queue.pop_front())
+		# Several levels at once (a big win) get one banner for the lot, not one after another.
+		var gained := _queue.size()
+		var level: int = _queue.back()
+		_queue.clear()
+		_show_banner(level, gained)
 
 	var zone := IslandField.zone_at(player.global_position)
 	if zone != _zone:
@@ -122,11 +126,11 @@ func _share() -> float:
 	return clampf(float(Skills.xp()) / maxf(Skills.xp_to_next(), 1.0), 0.0, 1.0)
 
 
-func _show_banner(level: int) -> void:
+func _show_banner(level: int, gained := 1) -> void:
 	_showing = true
 	_banner.text = "LEVEL %d" % level
-	_banner_sub.text = "+1 skill point  ·  Stands +%d%% health, +%d%% damage" % [
-		roundi(Skills.LEVEL_STATS["max_health"] * 100.0), roundi(Skills.LEVEL_STATS["damage"] * 100.0)]
+	_banner_sub.text = "+%d skill point%s  ·  Stands +%d%% health, +%d%% damage" % [gained, "" if gained == 1 else "s",
+		roundi(Skills.LEVEL_STATS["max_health"] * 100.0 * gained), roundi(Skills.LEVEL_STATS["damage"] * 100.0 * gained)]
 	_banner.pivot_offset = _banner.size * 0.5
 	_banner.scale = Vector2.ONE * 1.8
 	var tween := create_tween()

@@ -43,6 +43,7 @@ const ACTION_NAMES := {
 	&"skills": "Skill Trees",
 }
 
+var _conflict_label: Label # Under the key bindings: what a new binding clashes with.
 var _refreshers := {} # "section/key" -> Callable that shows the setting's current value on its control.
 var _keybind_buttons := {} # Action -> its rebind Button.
 var _listening_action := &"" # The action waiting for a new key, or empty.
@@ -91,6 +92,18 @@ func _input(event: InputEvent) -> void:
 	if binding:
 		Settings.rebind(action, binding)
 	_refresh_keybind(action)
+	_show_conflicts(action)
+
+
+# Warns (under the key bindings) when the key just picked also does something else in the same place.
+func _show_conflicts(action: StringName) -> void:
+	var clashes: Array[String] = []
+	for other in Settings.conflicts(action):
+		clashes.append(ACTION_NAMES.get(other, String(other)))
+	_conflict_label.visible = not clashes.is_empty()
+	if _conflict_label.visible:
+		_conflict_label.text = "Heads up: %s is also %s. Pressing it will do both." % [
+			Settings.binding_name(Settings.get_binding(action)), " and ".join(clashes)]
 
 
 func _build() -> void:
@@ -126,12 +139,18 @@ func _build() -> void:
 	_add_slider(controls, "Mouse Sensitivity", "controls", "mouse_sensitivity", 0.1, 3.0, 0.05, _multiplier)
 	_add_check(controls, "Invert Mouse Y", "controls", "invert_y")
 	_add_heading(controls, "Key Bindings")
+	_conflict_label = Label.new() # Up here, so it's in view whichever key was just rebound.
+	_conflict_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.35))
+	_conflict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_conflict_label.visible = false
+	controls.add_child(_conflict_label)
 	for action in Settings.REBINDABLE_ACTIONS:
 		_add_keybind(controls, action)
 	var reset := Button.new()
 	reset.text = "Reset Key Bindings"
 	reset.size_flags_horizontal = Control.SIZE_SHRINK_END
 	reset.pressed.connect(Settings.reset_keybinds)
+	reset.pressed.connect(func() -> void: _conflict_label.visible = false)
 	controls.add_child(reset)
 
 	var display := _add_tab("Display")
@@ -272,26 +291,7 @@ func _refresh_keybind(action: StringName) -> void:
 
 
 static func _binding_name(event: InputEvent) -> String:
-	if event is InputEventKey:
-		var keycode: Key = event.keycode
-		if event.physical_keycode != KEY_NONE:
-			# Show the key that's printed on this keyboard layout at that position (the headless
-			# display server can't tell, so it gets the US layout name).
-			keycode = event.physical_keycode
-			if DisplayServer.get_name() != "headless":
-				keycode = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
-		return OS.get_keycode_string(keycode)
-	if event is InputEventMouseButton:
-		match event.button_index:
-			MOUSE_BUTTON_LEFT:
-				return "Left Mouse"
-			MOUSE_BUTTON_RIGHT:
-				return "Right Mouse"
-			MOUSE_BUTTON_MIDDLE:
-				return "Middle Mouse"
-			_:
-				return "Mouse Button %d" % event.button_index
-	return "Unbound"
+	return Settings.binding_name(event)
 
 
 # --- Value formats ----------------------------------------------------------------------------

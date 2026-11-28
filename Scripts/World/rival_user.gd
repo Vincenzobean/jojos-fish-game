@@ -54,12 +54,14 @@ const ENEMY_STANDS := [
 	{"path": "res://scenes/stands/jellyfish_stand.tscn", "zones": Vector2i(3, 4), "weight": 0.1}, # About 1 rival in 25 there.
 ]
 ## How strong a rival is, by zone (zone 0, the tutorial island's, uses zone 1's): his stand's health and
-## damage times, its AI's skill (0-1) and the XP for beating him.
+## damage times, its AI's skill (0-1), whether his stand knows the moves skill trees lock ("learned",
+## as stand_encounter.gd WILD_STRENGTH) and the XP for beating him. A rival is a step up from the zone's
+## wild stands. Tuned with tests/balance_sim.gd.
 const ZONE_STRENGTH := {
-	1: {"health": 0.8, "damage": 0.8, "skill": 0.2, "xp": 120},
-	2: {"health": 1.0, "damage": 1.0, "skill": 0.45, "xp": 180},
-	3: {"health": 1.25, "damage": 1.15, "skill": 0.7, "xp": 260},
-	4: {"health": 1.5, "damage": 1.3, "skill": 0.9, "xp": 360},
+	1: {"health": 0.75, "damage": 0.75, "skill": 0.3, "learned": false, "xp": 120},
+	2: {"health": 0.95, "damage": 0.95, "skill": 0.45, "learned": false, "xp": 180},
+	3: {"health": 1.15, "damage": 1.05, "skill": 0.6, "learned": true, "xp": 260},
+	4: {"health": 1.35, "damage": 1.15, "skill": 0.75, "learned": true, "xp": 360},
 }
 const NAMES := ["Marlo", "Brine", "Coral Jo", "Skiff", "Old Haddie", "Nerissa", "Tack", "Wade", "Gully",
 	"Shoal", "Pike", "Mira Kelp", "Dory", "Bosun", "Reef", "Captain Sill"]
@@ -253,8 +255,7 @@ func _prompt_text() -> String:
 
 ## The key challenging is bound to, as the prompts say it ("F" unless it's been rebound).
 static func challenge_key() -> String:
-	var binding: InputEvent = Settings.get_binding(&"challenge")
-	return SettingsMenu._binding_name(binding) if binding else "F"
+	return Settings.key_name(&"challenge")
 
 
 func _find_player() -> Node3D:

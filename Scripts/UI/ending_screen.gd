@@ -15,19 +15,31 @@ signal closed
 
 const TITLE_SCENE := "res://scenes/title_screen.tscn"
 
-## The credits, top to bottom: [text, size] ("" for a gap).
+## The credits, top to bottom: [text, size] ("" for a gap). The ending rolls the lot; the title
+## screen's Credits panel (title_screen.gd) shows CREDITS from the game's name on.
 const CREDITS := [
 	["Lord Verity has fallen. Still Water is still.", 26],
 	["", 14],
 	["JoJo's Fish Game", 38],
 	["Thanks for playing.", 24],
 	["", 18],
+	["Made by beanv", 22],
+	["Code, design, and all audio (the pufferfish's voice and sound effects)", 16],
+	["", 18],
 	["Lord Verity's model:", 18],
 	["This work is based on \"Lord Verity RIG\"", 15],
 	["(https://sketchfab.com/3d-models/lord-verity-rig-1116a6c0018c4d0c9623a43fa4045cd8)", 14],
 	["by CheaterPMCPL (https://sketchfab.com/kamilborowiec066)", 15],
 	["licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)", 15],
+	["", 12],
+	["Bow: \"Fantasy bow\" by aiva (https://sketchfab.com/aiva), CC-BY-4.0", 15],
+	["Arrow: \"Stand Arrow\" by Retro5865 (https://sketchfab.com/Retro5865), CC-BY-4.0", 15],
+	["Plants and rocks: \"Nature Pack Ps1 - Half Life style\" by EREMA_GEP (https://sketchfab.com/EREMA_GEP), CC-BY-4.0", 15],
+	["Sky: \"Skybox Skydays 3\" by JABAMI Production, Sketchfab Standard license", 15],
+	["", 12],
+	["Made with the Godot Engine (godotengine.org)", 15],
 ]
+const CREDITS_FROM := 2 ## Where the credits proper start (after the ending's own lines).
 
 var _open := false
 var _pause_menu: Node

@@ -32,7 +32,7 @@ func _init() -> void:
 	right.next_heavy = light.next_light.next_heavy # The default uppercut finisher, kept.
 	light = left
 	heavy = make_tentacle_bind()
-	heavy_cooldown = 4.0
+	heavy_cooldown = 3.0
 	specials.append(make_ink_spray())
 
 

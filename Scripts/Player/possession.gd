@@ -214,7 +214,7 @@ func _spawn_stand(path: String, at := Vector3.INF) -> Node3D:
 		body.global_position += offset
 		body.linear_velocity = Vector3.ZERO
 
-	inventory.remove_one(path)
+	inventory.take_out(path) # Still saved as held while it's out (inventory.gd).
 	inventory.select(path)
 	return stand
 

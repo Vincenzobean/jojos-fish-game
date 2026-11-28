@@ -21,7 +21,7 @@ func _ready() -> void:
 
 
 func _on_mounted(stand: Node3D) -> void:
-	_prompt.text = "Riding %s  -  WASD swim, Shift hard stroke, swim to land to get off" % stand.scene_file_path.get_file().get_basename().capitalize()
+	_prompt.text = "Riding %s  -  %s swim, %s hard stroke, swim to land to get off" % [stand.scene_file_path.get_file().get_basename().capitalize(), Settings.move_keys(), Settings.key_name(&"sprint")]
 	_prompt.visible = true
 	var player: Node3D = ride.player
 	StandEffects.spawn("splash", get_tree().current_scene, player.global_position + Vector3.DOWN * 0.8, 1.2)

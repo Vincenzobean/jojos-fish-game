@@ -21,6 +21,8 @@ script = ExtResource("6_finisher")
 script = ExtResource("7_skills")
 
 [node name="DolphinStand" instance=ExtResource("1_body")]
+max_health = 110.0
+damage_scale = 1.1
 animations = SubResource("Resource_dolphin_animations")
 moves = SubResource("Resource_dolphin_moves")
 finisher = SubResource("Resource_dolphin_finisher")

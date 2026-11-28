@@ -1,5 +1,5 @@
 # Fishing presentation: a "Fish on!" HUD while it's hooked (the title pulses while the stand thrashes,
-# when the reel is slowed), and a short message when it's caught. The bite's splash is the water's
+# when the reel is slowed), and a short message when it's caught (or, for a treasure chest, the XP it gave). The bite's splash is the water's
 # (fishing.gd calls water.gd splash()).
 # Purely presentation. It only reads the fishing gameplay node (fishing.gd, its parent): is_hooked(),
 # is_thrashing(), get_thrasher() and its signals. Gameplay never reads anything here.
@@ -11,6 +11,7 @@ extends Node
 @export var thrash_color := Color(0.95, 0.35, 0.25)
 @export var thrash_pulse_speed := 14.0 # Radians per second of the title's pulsing while the stand thrashes.
 @export var caught_color := Color(0.35, 0.85, 0.45)
+@export var treasure_color := Color(1.0, 0.8, 0.3)
 @export var message_time := 1.8 # Seconds the caught message stays before fading out.
 
 @onready var fishing: Node = get_parent()
@@ -25,6 +26,7 @@ var _time := 0.0
 func _ready() -> void:
 	_build_ui()
 	fishing.caught.connect(func(_stand: Node3D) -> void: _show_message("Caught! Added to inventory", caught_color))
+	fishing.treasure_opened.connect(func(xp: int, _zone: int) -> void: _show_message("Treasure!  +%d XP" % xp, treasure_color))
 
 
 func _process(delta: float) -> void:

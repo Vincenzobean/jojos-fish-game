@@ -2,7 +2,9 @@
 # health across the top, drawn like the player's stand wheel (stand_hud.gd): an ink-edged paper bar,
 # the health just lost lingering as a pale chunk, shaking and flashing when hit, its name above. When
 # the fight ends messages say how (caught, got away) and what it earned: the XP (with its catch-up
-# bonus, Skills); a level reached is level_hud.gd's banner.
+# bonus, Skills) and, on a smaller line under it, how far that leaves the player from the next level; a
+# level reached is level_hud.gd's banner. A loss says what it cost, with a tip under it (TIPS, by the
+# keys bound now). Messages queue, so each gets its turn.
 #
 # What opponents have learned (StandMemory) shows too: a warning as the fight starts when they know the
 # player's stand well, and a gold "!!" over the wild stand each time it reads the player's next move.
@@ -29,15 +31,26 @@ const PHASE_COLORS := [Color(0.86, 0.14, 0.12), Color(0.95, 0.45, 0.1), Color(0.
 const ENDING_SCENE := "res://scenes/ending_screen.tscn" # Loaded when the player arrives, not preloaded (see scene_loader.gd).
 const BossBrain := preload("res://Scripts/Stands/boss_stand_brain.gd")
 
-@export var message_time := 2.0 ## Seconds a message stays before fading out (the next waits for it).
+@export var message_time := 3.0 ## Seconds a message stays before fading out (the next waits for it).
+
+## Tips shown under "Defeated...": %s is filled in with the key for the action named after it.
+const TIPS := [
+	["Tip: hold %s to block when it winds up a heavy hit", &"block"],
+	["Tip: dash out of a combo with %s", &"sprint"],
+	["Tip: spend your skill points on your stand with %s", &"skills"],
+	["Tip: stay near zones at your level - the recommended Lv shows as you swim in", &""],
+	["Tip: a heavy hit (%s) breaks through a turtling stand", &"heavy_attack"],
+]
 @export var warn_familiarity := 0.5 ## Familiarity from which the start of a fight warns that they know the stand.
 
 @onready var encounter: Node = get_parent()
 
 var _bar: Bar
 var _message: Label
+var _detail: Label # A smaller line under the message.
 var _message_tween: Tween
-var _queue: Array[String] = [] # Messages waiting their turn.
+var _queue: Array = [] # Messages waiting their turn: [text, detail].
+var _tip := 0 # The next of TIPS to show.
 var _health: Node
 var _dark: ColorRect # Over the screen while a beaten player is put back.
 var _ending: CanvasLayer # ending_screen.gd
@@ -65,6 +78,14 @@ func _ready() -> void:
 	_message.offset_right = 320.0
 	_message.offset_top = -170.0
 	_message.offset_bottom = -126.0
+	_detail = HudStyle.label(20, "", 6)
+	_detail.modulate.a = 0.0
+	layer.add_child(_detail)
+	_detail.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	_detail.offset_left = -420.0
+	_detail.offset_right = 420.0
+	_detail.offset_top = -124.0
+	_detail.offset_bottom = -96.0
 
 	_dark = ColorRect.new()
 	_dark.color = Color(0.0, 0.0, 0.0, 0.0)
@@ -72,9 +93,10 @@ func _ready() -> void:
 	layer.add_child(_dark)
 	_dark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.move_child(_message, -1) # Messages over the dark.
+	layer.move_child(_detail, -1)
 
-	encounter.won.connect(func(display_name: String) -> void: _show_message("%s caught!" % display_name))
-	encounter.escaped.connect(func(_enemy: Node3D) -> void: _show_message("It got away..."))
+	encounter.won.connect(func(display_name: String) -> void: _show_message("%s caught!" % display_name, "Added to your stands"))
+	encounter.escaped.connect(func(_enemy: Node3D) -> void: _show_message("It got away...", "Your stand lost the fight"))
 	encounter.battle_started.connect(_on_battle_started)
 	encounter.respawning.connect(_on_respawning)
 	encounter.defeated.connect(_on_defeated)
@@ -142,7 +164,12 @@ func _on_xp_gained(_key: String, amount: int, multiplier: float, _points_gained:
 	var text := "+%d XP" % amount
 	if multiplier > 1.01:
 		text += "  (x%.1f catch-up)" % multiplier
-	_show_message(text)
+	_show_message(text, _level_progress())
+
+
+# Where the player stands on the level bar: "Lv 3  ·  45 / 125 XP to Lv 4".
+func _level_progress() -> String:
+	return "Lv %d  ·  %d / %d XP to Lv %d" % [Skills.level(), Skills.xp(), Skills.xp_to_next(), Skills.level() + 1]
 
 
 # Beaten: once the finisher's over the screen goes dark while the player is put back, then clears...
@@ -155,7 +182,13 @@ func _on_respawning() -> void:
 
 # ...and one message once they're back says what it cost (nothing about XP before then).
 func _on_defeated(lost_xp: int) -> void:
-	_show_message("Defeated...  -%d XP" % lost_xp if lost_xp > 0 else "Defeated...")
+	_show_message("Defeated...  -%d XP" % lost_xp if lost_xp > 0 else "Defeated...", _next_tip())
+
+
+func _next_tip() -> String:
+	var tip: Array = TIPS[_tip % TIPS.size()]
+	_tip += 1
+	return tip[0] % Settings.key_name(tip[1]) if tip[1] != &"" else tip[0]
 
 
 func _process(delta: float) -> void:
@@ -194,9 +227,9 @@ func _on_damaged(amount: float, _hit: Dictionary, blocked: bool) -> void:
 	_bar.hit_flash = 1.0 if not blocked else 0.4
 
 
-# Shows `text` once the messages before it have had their turn.
-func _show_message(text: String) -> void:
-	_queue.append(text)
+# Shows `text` (and `detail` on the smaller line under it) once the messages before it have had their turn.
+func _show_message(text: String, detail := "") -> void:
+	_queue.append([text, detail])
 	if _message_tween == null or not _message_tween.is_running():
 		_next_message()
 
@@ -204,8 +237,12 @@ func _show_message(text: String) -> void:
 func _next_message() -> void:
 	if _queue.is_empty():
 		return
-	var text: String = _queue.pop_front()
-	_message_tween = HudStyle.flash(_message, text, message_time if _queue.is_empty() else message_time * 0.6, null, 0.3)
+	var entry: Array = _queue.pop_front()
+	var hold := message_time if _queue.is_empty() else message_time * 0.6
+	_message_tween = HudStyle.flash(_message, entry[0], hold, null, 0.3)
+	_detail.text = entry[1]
+	_detail.modulate.a = 1.0
+	_message_tween.parallel().tween_property(_detail, "modulate:a", 0.0, 0.3) # Fades with the message.
 	_message_tween.tween_callback(_next_message)
 
 

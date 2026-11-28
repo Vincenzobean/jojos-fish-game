@@ -1,7 +1,7 @@
 # A wild stand fighting the player's stand. Fishing (fishing.gd) asks can_challenge() when something bites:
 # if the player has a stand ready (a summonable one that isn't recovering, possession.gd ride_stand_path())
 # and what bit can be summoned too, it isn't hooked; begin() takes over instead. Otherwise (no stand, or
-# the test crate) fishing hooks it and it's reeled in as usual.
+# a treasure chest) fishing hooks it and it's reeled in as usual.
 #
 #   1. Clash: the arrow snaps home, the wild stand comes up out of the water posed upright, and the
 #      player's stand is brought out (possession.gd spawn_for_clash()). The cutscene (clash_director.gd)
@@ -17,8 +17,11 @@
 #      taking their place; the player comes to on their last safe ground having lost a little XP
 #      (defeat_penalty, `defeated`), and the wild stand dives back into the sea.
 #
-# XP: only winning earns any, win_xp into the shared pool (Skills.grant_xp(), with the catch-up bonus of
-# the stand that won); damage dealt earns nothing, so a lost fight only costs the penalty. Every fight
+# Wild stands come out as strong as the zone they bit in (WILD_STRENGTH: health, damage and AI skill),
+# and are worth that zone's XP.
+#
+# XP: only winning earns any, the zone's WILD_STRENGTH xp into the shared pool (Skills.grant_xp(), with
+# the catch-up bonus of the stand that won); damage dealt earns nothing, so a lost fight only costs the penalty. Every fight
 # also teaches opponents about the player's stand (StandMemory.note_fight()), and the wild stand's AI
 # fights with what they've learned about it.
 #
@@ -89,15 +92,30 @@ const DummyUserScene := preload("res://scenes/dummy_user.tscn") # Stands in for 
 @export var bow: Node3D # bow.gd
 @export var fishing: Node # fishing.gd: told about this, so it asks before hooking a bite.
 @export var escape_time := 0.7 ## Seconds a wild stand takes to dive away when it wins.
-@export var win_xp := 100.0 ## XP for beating a wild stand (nothing for damage).
 @export var defeat_penalty := 0.15 ## Losing costs this share of the XP the next point takes (from the bar only).
 @export var respawn_fade := 0.6 ## Seconds the screen takes to go dark before the player is put back.
 @export_file("*.tscn") var boss_scene_path := "res://scenes/stands/mantis_shrimp_stand.tscn" ## The final boss's stand (loaded when challenged, not preloaded: see scene_loader.gd).
 @export var boss_xp := 600.0 ## XP for beating the final boss.
+@export_range(0.0, 1.0) var boss_skill := 0.45 ## How sharp the final boss's AI fights (enemy_stand_brain.gd skill).
+
+## A wild stand's strength and worth by the zone it bit in (island_field.gd zone_at()): health and damage
+## multipliers, its AI's skill (enemy_stand_brain.gd), whether it knows the moves skill trees lock
+## ("learned": Counter, Rush Punch, ORA Finale...), and the XP for beating it. Early zones are gentle;
+## later ones keep pace with the level bonus (Skills LEVEL_STATS) of a player at the recommended level.
+## Tuned with tests/balance_sim.gd.
+const WILD_STRENGTH := {
+	0: {"health": 0.65, "damage": 0.65, "skill": 0.2, "learned": false, "xp": 70},
+	1: {"health": 0.8, "damage": 0.8, "skill": 0.35, "learned": false, "xp": 100},
+	2: {"health": 0.9, "damage": 0.9, "skill": 0.4, "learned": true, "xp": 140},
+	3: {"health": 1.0, "damage": 1.0, "skill": 0.5, "learned": true, "xp": 190},
+	4: {"health": 1.1, "damage": 1.1, "skill": 0.6, "learned": true, "xp": 240},
+}
+const IslandField := preload("res://Scripts/World/island_field.gd")
 
 @onready var player: CharacterBody3D = get_parent()
 @onready var ride: Node = player.get_node_or_null("StandRide") # stand_ride.gd
 
+var _wild: Dictionary = WILD_STRENGTH[0] # The wild stand being fought's WILD_STRENGTH entry.
 var _state := State.IDLE
 var _enemy: Node3D
 var _ally: Node3D
@@ -202,6 +220,7 @@ func duel(rival: Node3D) -> void:
 	possession.possess(_ally)
 	_ally_key = _ally.scene_file_path
 	_arm(_enemy, _ally, false, float(strength["skill"]))
+	_enemy.get_node("Combat").knows_locked_moves = bool(strength.get("learned", true))
 	rival.set_state(RivalState.WATCHING)
 	_state = State.BATTLE
 	battle_started.emit(_enemy, _ally)
@@ -268,7 +287,8 @@ func can_challenge(scene: PackedScene) -> bool:
 func begin(scene: PackedScene, at: Vector3) -> void:
 	_state = State.CLASH
 	bow.recall()
-	_enemy = _spawn_enemy(scene, at)
+	_wild = WILD_STRENGTH[clampi(IslandField.zone_at(at), 0, WILD_STRENGTH.size() - 1)]
+	_enemy = _spawn_enemy(scene, at, _wild)
 	possession.set_player_active(false)
 	var forward := StandShape.flat(at - player.global_position)
 	_ally = possession.spawn_for_clash(possession.ride_stand_path(), player.global_position + forward + Vector3.UP * 0.25)
@@ -288,7 +308,8 @@ func begin(scene: PackedScene, at: Vector3) -> void:
 	director.free_cutscene()
 	director.queue_free()
 	_ally_key = _ally.scene_file_path
-	_arm(_enemy, _ally)
+	_arm(_enemy, _ally, false, float(_wild["skill"]))
+	_enemy.get_node("Combat").knows_locked_moves = bool(_wild.get("learned", true))
 	_state = State.BATTLE
 	battle_started.emit(_enemy, _ally)
 
@@ -322,8 +343,7 @@ func _arm(enemy: Node3D, ally: Node3D, boss := false, skill := 0.5) -> void:
 	enemy.add_to_group("stand_opponents") # What the player's stand learns to fight against (StandMemory).
 	var brain: Node3D = BossStandBrain.new() if boss else EnemyStandBrain.new()
 	brain.name = "Brain"
-	if not boss:
-		brain.skill = skill
+	brain.skill = boss_skill if boss else skill
 	enemy.add_child(brain)
 	brain.setup(enemy, ally, ally.scene_file_path)
 	if boss:
@@ -368,7 +388,7 @@ func _on_enemy_beaten() -> void:
 		var path := enemy.scene_file_path
 		inventory.add(enemy)
 		won.emit(inventory.display_name(path))
-	Skills.grant_xp(_ally_key, win_xp)
+	Skills.grant_xp(_ally_key, float(_wild.get("xp", WILD_STRENGTH[0]["xp"])))
 	StandMemory.note_fight(_ally_key)
 	_finish()
 

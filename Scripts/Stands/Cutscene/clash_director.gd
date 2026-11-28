@@ -68,6 +68,11 @@ func run() -> void:
 	_ally_visuals.play(StandFinisher.make_pose(DefaultStandMoves.GUARD, 0.01), true)
 	_enemy_visuals.play(StandFinisher.make_pose(DefaultStandMoves.GUARD, 0.01), true)
 
+	# The player's own body would block the over-the-shoulder shots: hidden while it plays.
+	var body := player.get_node_or_null("MeshInstance3D") as Node3D
+	var body_was_visible := body != null and body.visible
+	if body:
+		body.visible = false
 	var forward := StandShape.flat(_enemy_at() - player.global_position) # From the player toward the wild stand.
 	var side := forward.cross(Vector3.UP).normalized() # The player's right, looking at it.
 	var eye := player.global_position + Vector3.UP * 0.6
@@ -85,6 +90,8 @@ func run() -> void:
 	_enemy_visuals.cancel()
 	_ally_visuals.cancel()
 	await close_cutscene()
+	if is_instance_valid(body):
+		body.visible = body_was_visible
 	for stand: Node3D in [enemy, ally]:
 		if is_instance_valid(stand):
 			stand.torso.freeze = false
@@ -98,8 +105,9 @@ func _burst(forward: Vector3, side: Vector3, eye: Vector3) -> void:
 	var surface := ground_below(start)["position"] as Vector3
 	var risen := Vector3(start.x, surface.y + stand_size * 0.45, start.z)
 	enemy.torso.global_position = Vector3(start.x, surface.y - stand_size * 0.3, start.z)
-	cut(eye - forward * 1.8 + side * 0.9 + Vector3.UP * 0.4, risen, 55.0)
-	shot(eye - forward * 1.4 + side * 0.7 + Vector3.UP * 0.3, risen, 0.9, 42.0) # Pushing in on it.
+	# Far enough out to the side that the player's own body doesn't fill the frame.
+	cut(eye - forward * 2.3 + side * 1.6 + Vector3.UP * 0.7, risen, 55.0)
+	shot(eye - forward * 1.9 + side * 1.35 + Vector3.UP * 0.5, risen, 0.9, 42.0) # Pushing in on it.
 	_enemy_visuals.play(StandFinisher.make_pose(DefaultStandMoves.on_guard({"Rig": Vector3(12, 0, 0), "Neck": Vector3(15, 0, 0),
 		"ShoulderL": Vector3(-20, 0, -40), "ShoulderR": Vector3(-20, 0, 40),
 		"ElbowL": Vector3(30, 0, 0), "ElbowR": Vector3(30, 0, 0)}), 0.1), true)

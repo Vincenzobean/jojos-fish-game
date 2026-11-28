@@ -4,8 +4,13 @@ A 3D fishing and action game made in Godot 4.7. You wake up on an island with a 
 pufferfish. Fire the bow into the sea and something bites. What you reel in are **stands**: creatures
 you can summon, control and fight with. Your first is the Dolphin Stand, which you also ride to swim
 between islands. Further out the catches get tougher (Anchovy schools, Squid, Lobster, and the rare
-Jellyfish), and every stand has a skill tree to spend points on. At the far island, Lord Verity waits
-with his Mantis Shrimp Stand, which can stop time.
+Jellyfish), and every stand has a skill tree to spend points on. Now and then the line comes up with a
+treasure chest instead, full of XP (more the further out it's fished). At the far island, Lord Verity
+waits with his Mantis Shrimp Stand, which can stop time.
+
+Your progress saves as you go: your level and skills, every stand you've caught, and the story. The
+pufferfish's tutorial only plays once. From the title screen, **Continue** picks up where you left off
+and **New Game** starts over (it asks first, and keeps your settings).
 
 ![Title screen](docs/screenshots/title.png)
 
@@ -30,13 +35,15 @@ with his Mantis Shrimp Stand, which can stop time.
 | Heavy attack | Right mouse |
 | Reel in / interact | E |
 | Summon or send back your stand | Q |
-| Stand special move | R |
-| Stand ultimate | T |
+| Stand special move (once learned) | R |
+| Stand ultimate (when the gold ring is full) | T |
 | Block / challenge | F |
 | Inventory | Tab |
 | Skill trees | K |
 | Skip cutscene | Space |
 | Pause | Esc |
+
+Every key can be rebound in **Settings → Controls**, and the on-screen hints follow your bindings.
 
 ## How to run
 
@@ -59,6 +66,10 @@ When run from the editor (debug builds only) there are a few test keys: **F1** a
 stand to the inventory, **F2** floats a target dummy in front of you (Shift+F2 clears them, Ctrl+F2
 toggles whether they punch back), **F3** gives 5 skill points and **F4** refunds every skill tree.
 They're left out of the exported game.
+
+**Tests:** `tests/` holds headless test scripts (saving, the tutorial skip, treasure chests, settings,
+loading). Run them all with `powershell -File tests/run_all.ps1`. `tests/balance_sim.gd` runs AI-vs-AI
+stand fights and prints win rates for tuning (see its header). Neither is part of the exported game.
 
 Progress (story flags, skill points) and settings are saved to `%APPDATA%\JoJosFishGame\` by the
 exported game. Runs from the editor use Godot's default folder,

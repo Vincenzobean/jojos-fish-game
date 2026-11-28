@@ -1,5 +1,7 @@
 # Title screen: the real game world (an instance of world.tscn) runs behind a blurred overlay with
-# the game's name and Play / Settings / Quit. While it's up, the player and the pause menu are frozen
+# the game's name and Play / Settings / Quit. With a save (SaveData.has_save()) Play reads Continue and
+# a New Game button comes after it: it asks first, then wipes the save (SaveData.wipe(), settings kept)
+# and reloads this scene with `_new_game_pending` set, which starts the fresh game straight away. While it's up, the player and the pause menu are frozen
 # and hidden, and the OrbitCamera shows the world instead.
 #
 # Play hands over in place, so there's no second load: the player's camera becomes current at once,
@@ -34,6 +36,12 @@ var _play_button: Button
 var _settings_button: Button
 var _settings: Control
 var _started := false
+var _new_game_button: Button
+var _column: VBoxContainer # The title and main buttons...
+var _confirm: VBoxContainer # ...or, instead, New Game's "are you sure?"...
+var _credits: VBoxContainer # ...or the credits.
+
+static var _new_game_pending := false # Set by New Game across the reload of this scene.
 
 
 func _ready() -> void:
@@ -42,12 +50,21 @@ func _ready() -> void:
 	orbit_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_play_button.grab_focus()
+	if _new_game_pending:
+		_new_game_pending = false
+		start_game.call_deferred()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") and _settings:
 		get_viewport().set_input_as_handled()
 		_close_settings()
+	elif event.is_action_pressed("pause") and _confirm.visible:
+		get_viewport().set_input_as_handled()
+		_show_confirm(false)
+	elif event.is_action_pressed("pause") and _credits.visible:
+		get_viewport().set_input_as_handled()
+		_show_credits(false)
 
 
 ## Hands control to the player. Does nothing if the game has already started.
@@ -56,8 +73,9 @@ func start_game() -> void:
 		return
 	_started = true
 	_close_settings()
-	for button in [_play_button, _settings_button]:
-		button.disabled = true
+	for button in [_play_button, _settings_button, _new_game_button]:
+		if button:
+			button.disabled = true
 
 	var player := world.get_node_or_null("Player") as Node3D
 	if player:
@@ -130,6 +148,7 @@ func _build_ui() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 16)
 	menu.add_child(column)
+	_column = column
 
 	var title := Label.new()
 	title.text = GAME_TITLE
@@ -143,9 +162,80 @@ func _build_ui() -> void:
 	spacer.custom_minimum_size.y = 40.0
 	column.add_child(spacer)
 
-	_play_button = _add_button(column, "Play", start_game)
+	var saved := SaveData.has_save(get_tree())
+	_play_button = _add_button(column, "Continue" if saved else "Play", start_game)
+	if saved:
+		_new_game_button = _add_button(column, "New Game", _show_confirm.bind(true))
 	_settings_button = _add_button(column, "Settings", _open_settings)
+	_add_button(column, "Credits", _show_credits.bind(true))
 	_add_button(column, "Quit", get_tree().quit)
+	_build_confirm()
+	_build_credits()
+
+
+# The same credits the ending rolls (ending_screen.gd CREDITS), still, with a Back button.
+func _build_credits() -> void:
+	_credits = VBoxContainer.new()
+	_credits.add_theme_constant_override("separation", 6)
+	_credits.visible = false
+	menu.add_child(_credits)
+	var credits: Array = preload("res://Scripts/UI/ending_screen.gd").CREDITS
+	for i in range(preload("res://Scripts/UI/ending_screen.gd").CREDITS_FROM, credits.size()):
+		var line := Label.new()
+		line.text = credits[i][0]
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.add_theme_font_size_override("font_size", credits[i][1])
+		line.add_theme_constant_override("outline_size", 6)
+		line.add_theme_color_override("font_outline_color", Color(0.02, 0.08, 0.12, 0.8))
+		_credits.add_child(line)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 16.0
+	_credits.add_child(gap)
+	_add_button(_credits, "Back", _show_credits.bind(false))
+
+
+func _show_credits(show: bool) -> void:
+	_credits.visible = show
+	_column.visible = not show
+	if show:
+		(_credits.get_child(_credits.get_child_count() - 1) as Button).grab_focus()
+	else:
+		_settings_button.grab_focus()
+
+
+# New Game's question, in place of the main column until it's answered.
+func _build_confirm() -> void:
+	_confirm = VBoxContainer.new()
+	_confirm.add_theme_constant_override("separation", 16)
+	_confirm.visible = false
+	menu.add_child(_confirm)
+	var question := Label.new()
+	question.text = "Start a new game?"
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	question.add_theme_font_size_override("font_size", 40)
+	_confirm.add_child(question)
+	var warning := Label.new()
+	warning.text = "This erases your level, skills, stands and story progress.
+Your settings are kept."
+	warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm.add_child(warning)
+	_add_button(_confirm, "Erase and start over", _start_new_game)
+	_add_button(_confirm, "Cancel", _show_confirm.bind(false))
+
+
+func _show_confirm(show: bool) -> void:
+	_confirm.visible = show
+	_column.visible = not show
+	if show:
+		(_confirm.get_child(3) as Button).grab_focus() # Cancel: erasing takes a deliberate click.
+	elif _new_game_button:
+		_new_game_button.grab_focus()
+
+
+func _start_new_game() -> void:
+	SaveData.wipe(get_tree())
+	_new_game_pending = true
+	SceneLoader.change_scene(scene_file_path)
 
 
 func _add_button(parent: Control, text: String, on_pressed: Callable) -> Button:

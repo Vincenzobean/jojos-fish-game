@@ -26,12 +26,12 @@ signal phase_changed(phase: int)
 ## between time stops and between Bubble Bursts, and club blows in the routine run while time is stopped
 ## (0: no routine, it just fights on).
 const PHASES := [
-	{"name": "Patience", "until": 0.66, "tactics": ["bait", "turtle"], "stasis_time": 1.5, "stasis_every": 15.0,
+	{"name": "Patience", "until": 0.66, "tactics": ["bait", "turtle"], "stasis_time": 1.2, "stasis_every": 15.0,
 		"bubble_every": 6.0, "strikes": 0},
-	{"name": "Pressure", "until": 0.33, "tactics": ["rush", "zone"], "stasis_time": 2.5, "stasis_every": 10.0,
-		"bubble_every": 9.0, "strikes": 3},
-	{"name": "Desperation", "until": 0.0, "tactics": ["rush"], "stasis_time": 3.5, "stasis_every": 7.0,
-		"bubble_every": 12.0, "strikes": 4},
+	{"name": "Pressure", "until": 0.33, "tactics": ["rush", "zone"], "stasis_time": 2.0, "stasis_every": 11.0,
+		"bubble_every": 9.0, "strikes": 2},
+	{"name": "Desperation", "until": 0.0, "tactics": ["rush"], "stasis_time": 2.8, "stasis_every": 8.0,
+		"bubble_every": 12.0, "strikes": 3},
 ]
 
 @export var roar_time := 1.4 ## Seconds it roars (and can't be hurt) on entering a phase.

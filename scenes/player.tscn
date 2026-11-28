@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://Scripts/Player/stand_encounter_visuals.gd" id="16_stand_encounter_visuals"]
 [ext_resource type="Script" path="res://Scripts/Player/tutorial.gd" id="17_tutorial"]
 [ext_resource type="Script" path="res://Scripts/UI/level_hud.gd" id="18_level_hud"]
+[ext_resource type="Script" path="res://Scripts/Player/tutorial_visuals.gd" id="19_tutorial_visuals"]
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_pill"]
 radius = 0.4
 height = 1.6
@@ -86,6 +87,10 @@ script = ExtResource("16_stand_encounter_visuals")
 script = ExtResource("17_tutorial")
 bow = NodePath("../Camera3D/HeldBow")
 fishing = NodePath("../Camera3D/HeldBow/Fishing")
+
+[node name="Visuals" type="Node" parent="Tutorial"]
+script = ExtResource("19_tutorial_visuals")
+
 [node name="InventoryScreen" parent="." node_paths=PackedStringArray("inventory", "possession") instance=ExtResource("7_inventory_screen")]
 inventory = NodePath("../Inventory")
 possession = NodePath("../Possession")

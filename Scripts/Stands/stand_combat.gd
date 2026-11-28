@@ -138,7 +138,11 @@ var _puffer_scale := 1.0
 var _window_scale := 1.0 # The rally's timing windows are this much wider.
 var _counter_left := 0.0 # Seconds left to counter a blocked hit.
 var _cooldowns := {} # Cooldown key (stand_move.gd cooldown_key()) -> {"left", "total", "icon"}.
-var _skilled := true # False for a wild stand: no skills, and every move known but its locked specials.
+var _skilled := true # False for a wild stand: no skills, and every move known but its locked specials...
+## ...unless this is cleared: then a wild stand only knows the moves no skill tree locks (Counter, Rush
+## Punch, ORA Finale and the like stay out). Early zones' wild stands fight like this (stand_encounter.gd
+## WILD_STRENGTH "learned"), so a new player's stand isn't outclassed by moves it can't have yet.
+var knows_locked_moves := true
 var _formation: SchoolFormationMove # The formation it's in (school_formation_move.gd), or null.
 var _formation_used := false # A formation can be made once per summon.
 
@@ -415,9 +419,23 @@ func on_blocked() -> void:
 	_counter_left = _moves.counter_window
 
 
+## The special moves (and ultimate) this stand can use: its kind's specials with an input, less any its
+## skill tree hasn't unlocked yet. For the on-screen hints (possession_visuals.gd).
+func learned_specials() -> Array[StandMove]:
+	var learned: Array[StandMove] = []
+	if _moves == null:
+		return learned
+	for special in _moves.specials:
+		if special.input != &"" and (special.unlock == &"" or _allows(special.unlock)):
+			learned.append(special)
+	return learned
+
+
 # Whether the stand's kind has learned `unlock` (the Skills autoload); a move its tree doesn't lock is free.
 func _allows(unlock: StringName) -> bool:
-	return not _skilled or Skills.allows(_key, unlock)
+	if not _skilled:
+		return knows_locked_moves
+	return Skills.allows(_key, unlock)
 
 
 # Whether the move is waiting for its rally press (stand_move.gd rally_at).
@@ -595,25 +613,33 @@ func _advance(delta: float) -> void:
 		if _move == null:
 			return
 	_check_hits(previous, _shown, anim)
+	if _move == null: # A hit landing can end the move (staggered by a reflect, the fight over).
+		return
 	if _move.companion_flies() and not _flight_done and not _held and _shown >= _move.flight_from:
 		if _shown > _move.flight_until:
 			_flight_done = true
 		else:
 			_fly_companion()
+	if _move == null:
+		return
 
 	if not _lunged and _move.lunge_speed > 0.0 and _shown >= _move.lunge_at:
 		_lunged = true
 		if _controller and _controller.has_method("lunge"):
 			_controller.lunge(_facing(), _move.lunge_speed, _move.lunge_time)
+	if _move == null:
+		return
 
 	# A rallying move cues its perfect window, and misses if nothing was pressed in time.
 	if _rally_pending():
 		if not _rally_cued and _time >= _move.rally_at - _move.rally_perfect * _window_scale:
 			_rally_cued = true
 			rally_window.emit(_move)
-		if _time > _move.rally_at + _move.rally_good * _window_scale:
+		if _move != null and _time > _move.rally_at + _move.rally_good * _window_scale:
 			_rally_miss()
 
+	if _move == null: # Something listening to the rally ended it.
+		return
 	# A remembered press moves on to the next move once this one can be cancelled.
 	if _buffered != &"" and not _held and _time >= _move.cancel_from:
 		var next := _move.next_light if _buffered == &"light" else _move.next_heavy
@@ -658,11 +684,12 @@ func _check_hits(from: float, to: float, anim: StandAnimation) -> void:
 	for hit: Dictionary in _move.hits:
 		var at: float = hit["time"]
 		for span in spans:
-			if at > span.x and at <= span.y:
+			if at > span.x and at <= span.y and _move != null:
 				_land(hit)
 
 
 func _land(hit: Dictionary) -> void:
+	var move := _move # Striking can end the move (and clear _move) before its hit-frame hook runs.
 	var facing := _facing()
 	var right := facing.cross(Vector3.UP)
 	var side: float = {"L": -1.0, "R": 1.0}.get(hit.get("fist", "both"), 0.0)
@@ -673,8 +700,8 @@ func _land(hit: Dictionary) -> void:
 		_strike(target, hit, point, facing)
 	if touched.is_empty():
 		_punch_water(hit, point)
-	hit_frame.emit(_move, hit, point)
-	_move.on_hit_frame(self, hit)
+	hit_frame.emit(move, hit, point)
+	move.on_hit_frame(self, hit)
 
 
 # A blow that hit nothing but reaches down into the water splashes it (water.gd), harder the harder the
@@ -710,9 +737,14 @@ func _fly_companion() -> void:
 				touched = found
 	var point := _flight_point(out)
 	_flight_done = true
+	var move := _move
 	for target in touched:
-		_strike(target, _move.companion_hit, point, _facing())
-	companion_struck.emit(_move, point)
+		if _move == null: # An earlier strike ended the move.
+			break
+		_strike(target, move.companion_hit, point, _facing())
+	companion_struck.emit(move, point)
+	if _move == null:
+		return
 	var back := _return_time(out)
 	if back > _time:
 		_time = back

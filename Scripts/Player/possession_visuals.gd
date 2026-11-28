@@ -12,8 +12,14 @@ extends Node
 @export var message_time := 1.6 # Seconds a refusal stays before fading out.
 @export var message_color := Color(1.0, 0.55, 0.45)
 
+@export var big_hit_damage := 10.0 ## A blow with a hit this strong (or a charged one) shakes hard and hit-stops.
+@export var hit_stop_time := 0.07 ## Seconds of real time a big hit freezes the game.
+
 @onready var possession: Node = get_parent()
 
+var _ultimate_told := false # The ultimate-ready message was shown for this summon.
+var _felt: Node3D # The stand whose hits are being felt (shake, hit stop).
+var _hit_stop_token := 0
 var _prompt: Label
 var _hint: Label
 var _message: Label
@@ -30,6 +36,7 @@ func _ready() -> void:
 	possession.summon_refused.connect(_show_message)
 	possession.stand_died.connect(_on_stand_died)
 	possession.inventory.changed.connect(_refresh)
+	Settings.changed.connect(func(_section: String, _key: String) -> void: _refresh()) # Rebinding updates the keys shown.
 	Skills.xp_gained.connect(_on_xp_gained)
 	_refresh()
 
@@ -42,6 +49,7 @@ func _process(_delta: float) -> void:
 	if at_limit and not _was_at_limit:
 		_show_message("Out of range")
 	_was_at_limit = at_limit
+	_check_ultimate(stand)
 	_prompt.visible = possession.is_possessing() and not possession.is_returning() and not possession.is_in_finisher()
 	# Riding the stand through the water (stand_ride.gd) has its own prompt: no summon hint meanwhile.
 	var riding: bool = possession.ride != null and possession.ride.is_busy()
@@ -53,18 +61,109 @@ func _refresh() -> void:
 	var possessing: bool = possession.is_possessing()
 	_prompt.visible = possessing and not possession.is_returning()
 	if possessing:
-		var path: String = possession.get_possessed().scene_file_path
-		_prompt.text = "Controlling %s  -  WASD fly, Shift dash, Space/Ctrl up/down, LMB light, RMB heavy, F block, K skills, Q return" % path.get_file().get_basename().capitalize()
+		_prompt.text = _controls_text(possession.get_possessed())
 
+	var k := Settings.key_name
 	var stand: String = inventory.stand_to_summon()
 	if stand != "":
-		_hint.text = "Q: summon %s (x%d)   Tab: inventory   K: skills" % [inventory.display_name(stand), inventory.count(stand)]
+		_hint.text = "%s: summon %s (x%d)   %s: inventory   %s: skills" % [k.call(&"summon"), inventory.display_name(stand), inventory.count(stand), k.call(&"inventory"), k.call(&"skills")]
 	else:
-		_hint.text = "Tab: inventory   K: skills"
+		_hint.text = "%s: inventory   %s: skills" % [k.call(&"inventory"), k.call(&"skills")]
 
 
-func _on_summoned(_stand: Node3D) -> void:
+# The controls while controlling `stand`, by the keys bound now: moving and fighting on the first line,
+# then its special moves (only those it has learned) and its ultimate, and how to send it back.
+func _controls_text(stand: Node3D) -> String:
+	var k := Settings.key_name
+	var name := stand.scene_file_path.get_file().get_basename().capitalize()
+	var basics := "%s fly   %s dash   %s/%s up/down   %s light   %s heavy   %s block" % [
+		Settings.move_keys(), k.call(&"sprint"), k.call(&"jump"), k.call(&"descend"),
+		k.call(&"light_attack"), k.call(&"heavy_attack"), k.call(&"block")]
+	var extras: Array[String] = []
+	var combat: Node = stand.get_node_or_null("Combat")
+	if combat and combat.has_method("learned_specials"):
+		for move: StandMove in combat.learned_specials():
+			var label := move.display_name if move.display_name != "" else "Special"
+			if move.input == &"stand_ultimate":
+				extras.append("%s: %s (Ultimate, when the ring is full)" % [k.call(move.input), label])
+			else:
+				extras.append("%s: %s" % [k.call(move.input), label])
+	extras.append("%s: skills" % k.call(&"skills"))
+	extras.append("%s: send back" % k.call(&"summon"))
+	return "Controlling %s
+%s
+%s" % [name, basics, "   ".join(extras)]
+
+
+func _on_summoned(stand: Node3D) -> void:
+	_ultimate_told = false
 	_refresh()
+	_feel_hits.call_deferred(stand) # Its combat and health are added once it's possessed.
+
+
+# Hits feel like hits: every one the stand lands shakes the view a little; a big one (a heavy, a charged
+# blow, a finisher's) shakes it hard and freezes the game for a moment (hit stop). Taking a big hit
+# shakes it too.
+func _feel_hits(stand: Node3D) -> void:
+	if not is_instance_valid(stand) or stand == _felt:
+		return
+	_felt = stand
+	var combat: Node = stand.get_node_or_null("Combat")
+	var health: Node = stand.get_node_or_null("Health")
+	if combat and combat.has_signal("hit_landed"):
+		combat.hit_landed.connect(_on_hit_landed)
+	if health and health.has_signal("damaged"):
+		health.damaged.connect(_on_stand_hurt)
+
+
+func _on_hit_landed(move: StandMove, _target: Node, _point: Vector3) -> void:
+	var biggest := 0.0
+	if move:
+		for hit: Dictionary in move.hits:
+			biggest = maxf(biggest, float(hit.get("damage", 0.0)))
+	var big := biggest >= big_hit_damage or (move != null and move.charge_full > 0.0)
+	_shake_view(0.55 if big else 0.15)
+	if big:
+		_hit_stop(hit_stop_time)
+
+
+func _on_stand_hurt(amount: float, _hit: Dictionary, blocked: bool) -> void:
+	if not blocked and amount >= big_hit_damage * 0.8:
+		_shake_view(0.5)
+
+
+func _shake_view(strength: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera and camera.has_method("shake"):
+		camera.shake(strength)
+
+
+# Freezes the game for `seconds` of real time, unless something else (a cutscene's slow motion, a time
+# stop) already has the game's speed: then it leaves it alone.
+func _hit_stop(seconds: float) -> void:
+	if not is_equal_approx(Engine.time_scale, 1.0):
+		return
+	_hit_stop_token += 1
+	var token := _hit_stop_token
+	Engine.time_scale = 0.05
+	await get_tree().create_timer(seconds, true, false, true).timeout
+	if token == _hit_stop_token and is_equal_approx(Engine.time_scale, 0.05):
+		Engine.time_scale = 1.0
+
+
+# The first time a summoned stand's ultimate meter fills (stand_health.gd), say which key fires it.
+func _check_ultimate(stand: Node3D) -> void:
+	if stand == null or _ultimate_told:
+		return
+	var health: Node = stand.get_node_or_null("Health")
+	var combat: Node = stand.get_node_or_null("Combat")
+	if health == null or combat == null or health.ultimate < 1.0 or health.ultimate_used:
+		return
+	for move: StandMove in combat.learned_specials():
+		if move.input == &"stand_ultimate":
+			_ultimate_told = true
+			_show_message("Ultimate ready!  Press %s" % Settings.key_name(&"stand_ultimate"))
+			return
 
 
 # XP won outside a wild stand's fight (a target dummy beaten; the encounter's visuals say their own).
@@ -99,13 +198,14 @@ func _build_ui() -> void:
 	layer.add_child(_flash)
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	_prompt = HudStyle.label(20)
+	_prompt = HudStyle.label(18)
+	_prompt.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	layer.add_child(_prompt)
 	_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
-	_prompt.offset_left = -400.0
-	_prompt.offset_right = 400.0
-	_prompt.offset_top = -70.0
-	_prompt.offset_bottom = -40.0
+	_prompt.offset_left = -420.0
+	_prompt.offset_right = 420.0
+	_prompt.offset_top = -112.0 # Three lines: who, the basics, then specials and the rest.
+	_prompt.offset_bottom = -24.0
 
 	_hint = HudStyle.label(16)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

@@ -129,7 +129,7 @@ func _build_ui() -> void:
 	column.add_child(_empty_label)
 
 	var hint := Label.new()
-	hint.text = "Click a stand to summon it   -   K for skill trees   -   Tab to close"
+	hint.text = "Click a stand to summon it   -   %s for skill trees   -   %s to close" % [Settings.key_name(&"skills"), Settings.key_name(&"inventory")]
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 16)
 	hint.modulate = Color(1, 1, 1, 0.7)

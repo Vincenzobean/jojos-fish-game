@@ -1,5 +1,6 @@
-# Fishing: puts something on the end of the line. The instant the arrowhead goes under water (sunk,
-# stuck in the seabed, or even mid-reel), a stand bites: one from BITES is spawned around the arrowhead
+# Fishing: puts something on the end of the line. A moment after the arrowhead goes under water (sunk,
+# stuck in the seabed, or even mid-reel; bite_delay_min to bite_delay_max seconds, so a bite reads as
+# something happening), a stand bites: one from BITES is spawned around the arrowhead
 # and the arrow is hooked into its nearest body, so the bow's normal body-reeling hauls it in. What bites
 # depends on where: each entry in BITES bites from its zone outward (island_field.gd zone_at()), picked by
 # weight, so further out there's more to catch; the Jellyfish is rare (it counters the final boss's time
@@ -15,6 +16,10 @@
 # can't get away. Haul it all the way in and it's caught: `caught` is emitted, and the inventory
 # (inventory.gd) takes it out of the world.
 #
+# A treasure chest (treasure_chest.gd, metadata `treasure`) is hooked like any stand, but landing one
+# isn't a catch: it's worth XP for the zone it was hooked in (treasure_xp(), TREASURE_XP), granted to the
+# player's shared bar (Skills), then it opens and goes. `treasure_opened` fires instead of `caught`.
+#
 # Stands can be any scene made of RigidBody3Ds: the thrasher only measures their size and mass. A
 # stand with a `start_limp` property (the shared stand body, stand_body.gd) has it set before it's added.
 #
@@ -28,6 +33,8 @@ extends Node
 signal bite(stand: Node3D)
 ## The stand was hauled all the way in.
 signal caught(stand: Node3D)
+## A treasure chest was hauled in and opened, giving `xp` (it was hooked in `zone`).
+signal treasure_opened(xp: int, zone: int)
 
 enum State { IDLE, HOOKED }
 
@@ -38,17 +45,22 @@ const StandShape := preload("res://Scripts/Stands/stand_shape.gd")
 ## among the others biting there.
 const BITES := [
 	{"path": "res://scenes/stands/anchovy_stand.tscn", "from_zone": 0, "weight": 1.0},
-	{"path": "res://scenes/stands/test_crate.tscn", "from_zone": 0, "weight": 1.0},
+	{"path": "res://scenes/stands/treasure_chest.tscn", "from_zone": 0, "weight": 0.4},
 	{"path": "res://scenes/stands/squid_stand.tscn", "from_zone": 1, "weight": 1.0},
 	{"path": "res://scenes/stands/lobster_stand.tscn", "from_zone": 2, "weight": 1.0},
 	{"path": "res://scenes/stands/jellyfish_stand.tscn", "from_zone": 3, "weight": 0.17}, # About 1 bite in 25 there.
 ]
+## XP a treasure chest gives, by the zone it was hooked in: [least, most], rolled evenly between.
+const TREASURE_XP := [[15, 35], [25, 60], [40, 90], [60, 130], [90, 180]]
 const IslandField := preload("res://Scripts/World/island_field.gd")
 
 static var _loaded := {} # Path -> PackedScene, loaded on first bite.
 ## The tutorial stand: what bites the arrow carrying the pufferfish into the water. That happens once
 ## ever, so it can never be caught again; it's never one of the random bites.
 @export var tutorial_stand: PackedScene = preload("res://scenes/stands/dolphin_stand.tscn")
+
+@export var bite_delay_min := 0.6 ## Seconds under water before something bites...
+@export var bite_delay_max := 1.6 ## ...at most.
 
 @export_group("Fight")
 @export var min_reel_scale := 0.2 # Share of the bow's normal haul speed while the stand thrashes its hardest.
@@ -64,6 +76,7 @@ var _stand: Node3D
 var _thrasher: Node
 var _hooked_body: RigidBody3D
 var _tutorial_pending := false # The tutorial stand's deferred hook is on its way; no random bite meanwhile.
+var _bite_wait := -1.0 # Seconds until the arrowhead under water gets a bite; below 0 while it isn't waiting.
 
 
 func _ready() -> void:
@@ -117,12 +130,20 @@ func _physics_process(delta: float) -> void:
 	match _state:
 		State.IDLE:
 			# The pufferfish cast is the tutorial's to hook (_on_pufferfish_lost).
-			if arrow and arrow.is_in_water() and not arrow.carries_pufferfish and not _tutorial_pending:
-				var scene := scene_for(pick_bite(IslandField.zone_at(arrow.head.global_position), randf()))
+			if not (arrow and arrow.is_in_water() and not arrow.carries_pufferfish and not _tutorial_pending):
+				_bite_wait = -1.0 # Out of the water (or not ours to hook): the wait starts over next time.
+			elif _bite_wait < 0.0:
+				_bite_wait = randf_range(bite_delay_min, bite_delay_max)
+			elif _bite_wait > delta:
+				_bite_wait -= delta
+			else:
+				_bite_wait = -1.0
+				var zone := IslandField.zone_at(arrow.head.global_position)
+				var scene := scene_for(pick_bite(zone, randf()))
 				if encounter and encounter.can_challenge(scene):
 					encounter.begin(scene, arrow.head.global_position) # It comes out fighting.
 				else:
-					_hook(arrow, scene)
+					_hook(arrow, scene, zone)
 		State.HOOKED:
 			if arrow == null or not is_instance_valid(_stand) or not is_instance_valid(_thrasher):
 				_finish()
@@ -141,11 +162,13 @@ func _on_pufferfish_lost() -> void:
 		_hook.call_deferred(arrow, tutorial_stand)
 
 
-func _hook(arrow: RigidBody3D, stand_scene: PackedScene) -> void:
+func _hook(arrow: RigidBody3D, stand_scene: PackedScene, zone := 0) -> void:
 	_tutorial_pending = false
 	var stand: Node3D = stand_scene.instantiate()
 	if "start_limp" in stand:
 		stand.start_limp = true
+	if "zone" in stand:
+		stand.zone = zone # A treasure chest's worth goes by where it was hooked.
 	var head: Vector3 = arrow.head.global_position
 	stand.position = head # The scene root sits at the origin, so position is global.
 	stand.rotation.y = randf() * TAU
@@ -202,7 +225,27 @@ func _on_body_reeled_in(body: RigidBody3D) -> void:
 	var landed := _stand
 	_thrasher.queue_free() # Landed stands lie still.
 	_finish()
+	if landed.get_meta("treasure", false):
+		_open_treasure(landed)
+		return
 	caught.emit(landed)
+
+
+## The XP a treasure chest hooked in `zone` gives, with `roll` (0 to 1) picking within its range.
+static func treasure_xp(zone: int, roll: float) -> int:
+	var span: Array = TREASURE_XP[clampi(zone, 0, TREASURE_XP.size() - 1)]
+	return roundi(lerpf(span[0], span[1], clampf(roll, 0.0, 1.0)))
+
+
+func _open_treasure(chest: Node3D) -> void:
+	var zone: int = chest.zone if "zone" in chest else 0
+	var xp := treasure_xp(zone, randf())
+	Skills.grant_xp(Skills.PLAYER, xp)
+	if chest.has_method("open"):
+		chest.open(xp)
+	else:
+		chest.queue_free()
+	treasure_opened.emit(xp, zone)
 
 
 func _finish() -> void:
