@@ -120,6 +120,7 @@ var _unsummon_offset := Vector3.ZERO
 var _dying := false
 var _swimming := false
 var _size := 1.0 # How much grow() has grown the standing body.
+var _built := {} # Property -> true once _from_script() has rebuilt it (see there).
 
 
 func _ready() -> void:
@@ -302,7 +303,21 @@ func joint_rest_position(part_name: String) -> Vector3:
 func get_animations() -> StandAnimationSet:
 	if animations == null:
 		animations = DefaultStandAnimations.new()
+	animations = _from_script(&"animations", animations)
 	return animations
+
+
+# The stand scenes give `animations`, `moves`, `finisher`, `skill_tree` and `clash` as bare instances of a
+# script that fills everything in its _init (dolphin_stand_animations.gd...). In the exported game the
+# scenes are converted to binary, which saves those fields empty and loads them back over what _init
+# filled in: every stand stood frozen, with no summon, idle or attack animations, and missing moves. So
+# the first time one is asked for, it's swapped for a fresh instance of its script, built the same way
+# in the editor and the export. (The scenes set nothing else on them.)
+func _from_script(property: StringName, resource: Resource) -> Resource:
+	if _built.has(property) or resource == null or resource.get_script() == null:
+		return resource
+	_built[property] = true
+	return resource.get_script().new()
 
 
 ## Starts sending the stand back to `target` (its user): the body freezes where it is and the unsummon
@@ -407,6 +422,7 @@ func get_look() -> Dictionary:
 func get_skill_tree() -> SkillTree:
 	if skill_tree == null:
 		skill_tree = DefaultStandSkillTree.new()
+	skill_tree = _from_script(&"skill_tree", skill_tree)
 	return skill_tree
 
 
@@ -414,6 +430,7 @@ func get_skill_tree() -> SkillTree:
 func get_finisher() -> StandFinisher:
 	if finisher == null:
 		finisher = StandFinisher.new()
+	finisher = _from_script(&"finisher", finisher)
 	return finisher
 
 
@@ -421,6 +438,7 @@ func get_finisher() -> StandFinisher:
 func get_clash() -> StandClash:
 	if clash == null:
 		clash = StandClash.new()
+	clash = _from_script(&"clash", clash)
 	return clash
 
 
@@ -428,4 +446,5 @@ func get_clash() -> StandClash:
 func get_moves() -> StandMoveSet:
 	if moves == null:
 		moves = DefaultStandMoves.new()
+	moves = _from_script(&"moves", moves)
 	return moves
